@@ -1,0 +1,118 @@
+name: PR checks (secrets, libraries, tests)
+
+# Reusable workflow -- call it from any repo:
+#
+#   jobs:
+#     checks:
+#       uses: CoralGardeners/.github/.github/workflows/pr-checks.yml@main
+#       with:
+#         enforce: false          # report-only until the 2-week pilot period is over
+#         test_command: pnpm test # optional: leave blank to skip the tests job
+#         working_directory: .    # optional: for monorepos, call once per subdirectory
+#
+# enforce: false means findings are posted as warnings but never fail the check --
+# safe to turn on everywhere immediately. Flip to true per-repo once its owner has
+# reviewed two weeks of report-only output and the "Allow-list public values" card
+# (Firebase web keys, Mapbox pk. tokens, Shopify storefront tokens) is closed, so the
+# secrets job isn't flagging values that are already known-safe to commit.
+
+on:
+  workflow_call:
+    inputs:
+      enforce:
+        description: "Fail the check on findings. false = report-only (default)."
+        type: boolean
+        default: false
+      test_command:
+        description: "Command to run the repo's tests. Leave blank to skip the tests job."
+        type: string
+        default: ""
+      working_directory:
+        description: "Directory to run in (for monorepos with more than one package)."
+        type: string
+        default: "."
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch gitleaks config (shared allowlist)
+        run: |
+          curl -sSL -o gitleaks.toml \
+            https://raw.githubusercontent.com/CoralGardeners/.github/main/security/gitleaks.toml
+
+      - name: Run gitleaks on the PR diff
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            | tar -xz gitleaks
+          BASE="${{ github.event.pull_request.base.sha }}"
+          HEAD="${{ github.event.pull_request.head.sha }}"
+          ./gitleaks detect --log-opts="$BASE..$HEAD" -c gitleaks.toml \
+            --report-format json --report-path gitleaks-report.json --exit-code 0
+
+      - name: Report findings
+        run: |
+          python3 - "${{ inputs.enforce }}" <<'PY'
+          import json, os, sys
+          enforce = sys.argv[1] == "true"
+          findings = []
+          if os.path.exists("gitleaks-report.json"):
+              with open("gitleaks-report.json") as f:
+                  findings = json.load(f) or []
+          if not findings:
+              print("No secrets found.")
+              sys.exit(0)
+          print(f"::{'error' if enforce else 'warning'}::Found {len(findings)} potential secret(s)")
+          for item in findings:
+              print(f" - {item.get('RuleID')} in {item.get('File')}:{item.get('StartLine')}")
+          if enforce:
+              sys.exit(1)
+          PY
+
+  libraries:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Audit dependencies for the detected ecosystem
+        run: |
+          set +e
+          FAIL=0
+          if [ -f package.json ]; then
+            echo "Node project detected"
+            npm audit --audit-level=high || FAIL=1
+          fi
+          if [ -f requirements.txt ]; then
+            echo "Python project detected (requirements.txt)"
+            pip install --quiet pip-audit
+            pip-audit -r requirements.txt || FAIL=1
+          fi
+          if [ -f pyproject.toml ] && [ ! -f requirements.txt ]; then
+            echo "Python project detected (pyproject.toml)"
+            pip install --quiet pip-audit
+            pip-audit . || FAIL=1
+          fi
+          if [ "$FAIL" = "1" ]; then
+            echo "::${{ inputs.enforce == true && 'error' || 'warning' }}::Dependency audit found issues (see job log)"
+            if [ "${{ inputs.enforce }}" = "true" ]; then exit 1; fi
+          fi
+
+  tests:
+    name: Run tests
+    if: ${{ inputs.test_command != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the repo's own test command
+        run: ${{ inputs.test_command }}
