@@ -6,9 +6,7 @@ Last updated 18 December 2026. A few things below are still being rolled out —
 
 ## Branch protection
 
-Every live repo's default branch requires a pull request before merging, and blocks force-pushes and branch deletion. This applies org-wide now.
-
-A handful of repos with more than one active maintainer (`reef-manager`, `cg-membership-web`, `cg-membership-backend`, `photogrammetry-server`, `coral-studio`, `reef-scheduler`, `reefos-backend`, `reefos-firestore-functions`, `restoration-ios`, `reef-map`) do not currently require a second person's approval before merging — that was a deliberate choice for now, not an oversight.
+Every live repo's default branch requires a pull request before merging, and blocks force-pushes and branch deletion. This applies org-wide now. Some repos don't yet require a second person's approval before merging — that's a deliberate choice for now, not an oversight; see the internal engineering docs for which ones and why.
 
 ## Dependency scanning
 
