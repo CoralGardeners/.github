@@ -1,0 +1,30 @@
+# Shared gitleaks config for the PR-checks workflow (.github/workflows/pr-checks.yml).
+# Extends gitleaks' default ruleset and adds the org's own rules and allowlist.
+
+[extend]
+useDefault = true
+
+# gitleaks' default Mapbox rule only matches public (pk.) tokens, never secret
+# (sk.) ones -- found during the 18 Dec secrets audit. This rule fills that gap.
+[[rules]]
+id = "mapbox-secret-token"
+description = "Mapbox secret access token (sk.)"
+regex = '''sk\.[a-zA-Z0-9]{40,80}\.[a-zA-Z0-9]{15,35}'''
+tags = ["key", "mapbox"]
+
+# --- Allowlist: known-public values, safe to commit --------------------------
+# PENDING: the "Allow-list public values" card. Entries below are commented out
+# until the team has confirmed, for each value type, that the underlying value
+# is actually restricted/scoped on the provider's side (domain restrictions on
+# Firebase web API keys, URL restrictions on the Mapbox pk. token, confirmed
+# scope on the Shopify storefront token). Uncomment a line once its restriction
+# is verified -- don't allowlist a pattern before its provider-side protection
+# is actually in place.
+#
+# [allowlist]
+#   description = "Known-public, provider-restricted values"
+#   regexes = [
+#     '''AIzaSy[A-Za-z0-9_-]{33}''',                      # Firebase web API key
+#     '''pk\.eyJ1[A-Za-z0-9._-]{100,200}''',               # Mapbox public (pk.) token
+#     '''storefrontAccessToken['"]?\s*[:=]\s*['"][a-f0-9]{32}['"]''',  # Shopify storefront token
+#   ]
